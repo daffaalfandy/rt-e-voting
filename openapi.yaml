@@ -1,0 +1,402 @@
+openapi: 3.0.0
+info:
+  title: RT E-Voting API
+  description: |
+    Offline-first election voting system API for neighborhood (RT) leadership elections.
+    
+    ## Key Principles
+    - **Offline-first**: No internet dependency
+    - **Single device**: Runs on one laptop/tablet
+    - **Election integrity > UX**: Data safety takes priority
+    - **SQLite-backed**: Local database persistence
+  version: 0.1.0
+  contact:
+    name: RT E-Voting Team
+
+servers:
+  - url: http://localhost:3001
+    description: Local development server
+  - url: http://election-device:3001
+    description: Election device on local network
+
+paths:
+  /:
+    get:
+      summary: API Information
+      description: Returns basic API information and version
+      tags:
+        - System
+      responses:
+        "200":
+          description: API information
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiInfo"
+
+  /api/health:
+    get:
+      summary: Health Check
+      description: Returns server health status
+      tags:
+        - System
+      responses:
+        "200":
+          description: Server is healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthCheck"
+
+  /api/candidates:
+    get:
+      summary: Get All Candidates
+      description: Returns list of all available candidates (Sprint 1)
+      tags:
+        - Candidates
+      responses:
+        "200":
+          description: List of candidates
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CandidatesList"
+
+  /api/vote:
+    post:
+      summary: Cast a Vote
+      description: Submit a vote for a candidate (Sprint 1)
+      tags:
+        - Voting
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CastVoteRequest"
+      responses:
+        "200":
+          description: Vote recorded successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VoteResponse"
+        "400":
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Conflict (duplicate vote)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/session/unlock:
+    post:
+      summary: Unlock Session
+      description: Unlock device for next voter (Sprint 2)
+      tags:
+        - Session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UnlockSessionRequest"
+      responses:
+        "200":
+          description: Session unlocked
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionResponse"
+
+  /api/results:
+    get:
+      summary: Get Vote Results
+      description: Returns aggregated vote counts and percentages (Sprint 3)
+      tags:
+        - Results
+      responses:
+        "200":
+          description: Election results
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ElectionResults"
+
+  /api/reset:
+    post:
+      summary: Reset Election
+      description: Clear all votes and reset session (Sprint 4)
+      tags:
+        - Admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResetRequest"
+      responses:
+        "200":
+          description: Election reset successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResetResponse"
+        "403":
+          description: Forbidden (invalid token)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+components:
+  schemas:
+    Candidate:
+      type: object
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: string
+          example: "cand_001"
+          description: Unique candidate identifier
+        name:
+          type: string
+          example: "Bapak Dedi"
+          description: Candidate name
+        description:
+          type: string
+          example: "Pensiunan PNS, pengalaman administrasi"
+          description: Candidate description
+
+    Vote:
+      type: object
+      required:
+        - id
+        - candidateId
+        - timestamp
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Unique vote identifier
+        candidateId:
+          type: string
+          description: ID of the voted candidate
+        timestamp:
+          type: string
+          format: date-time
+          description: Vote submission timestamp (ISO 8601)
+        clientId:
+          type: string
+          description: Client identifier (for tracking, not authentication)
+
+    ElectionResult:
+      type: object
+      required:
+        - candidateId
+        - candidateName
+        - voteCount
+        - percentage
+      properties:
+        candidateId:
+          type: string
+          example: "cand_001"
+        candidateName:
+          type: string
+          example: "Bapak Dedi"
+        voteCount:
+          type: integer
+          example: 15
+        percentage:
+          type: number
+          format: double
+          example: 42.5
+
+    ApiInfo:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          type: object
+          properties:
+            message:
+              type: string
+              example: "RT E-Voting API"
+            version:
+              type: string
+              example: "0.1.0"
+        metadata:
+          $ref: "#/components/schemas/ApiMetadata"
+
+    HealthCheck:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          type: object
+          properties:
+            status:
+              type: string
+              example: "ok"
+            timestamp:
+              type: string
+              format: date-time
+        metadata:
+          $ref: "#/components/schemas/ApiMetadata"
+
+    CandidatesList:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Candidate"
+        metadata:
+          $ref: "#/components/schemas/ApiMetadata"
+
+    CastVoteRequest:
+      type: object
+      required:
+        - candidateId
+      properties:
+        candidateId:
+          type: string
+          example: "cand_001"
+        clientId:
+          type: string
+          description: Optional client identifier
+
+    VoteResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          $ref: "#/components/schemas/Vote"
+        metadata:
+          $ref: "#/components/schemas/ApiMetadata"
+
+    UnlockSessionRequest:
+      type: object
+      required:
+        - password
+      properties:
+        password:
+          type: string
+          description: Admin password
+
+    SessionResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            isLocked:
+              type: boolean
+            lastUnlockTime:
+              type: string
+              format: date-time
+        metadata:
+          $ref: "#/components/schemas/ApiMetadata"
+
+    ElectionResults:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/ElectionResult"
+        metadata:
+          $ref: "#/components/schemas/ApiMetadata"
+
+    ResetRequest:
+      type: object
+      required:
+        - token
+      properties:
+        token:
+          type: string
+          description: Reset authorization token
+
+    ResetResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            message:
+              type: string
+              example: "Election reset successfully"
+            votesCleared:
+              type: integer
+        metadata:
+          $ref: "#/components/schemas/ApiMetadata"
+
+    ErrorResponse:
+      type: object
+      required:
+        - success
+        - error
+      properties:
+        success:
+          type: boolean
+          example: false
+        error:
+          type: object
+          required:
+            - code
+            - message
+            - timestamp
+          properties:
+            code:
+              type: string
+              enum:
+                - VALIDATION_ERROR
+                - NOT_FOUND
+                - CONFLICT
+                - INTERNAL_ERROR
+                - DATABASE_ERROR
+                - VOTE_DUPLICATE
+                - SESSION_LOCKED
+            message:
+              type: string
+            timestamp:
+              type: string
+              format: date-time
+        metadata:
+          $ref: "#/components/schemas/ApiMetadata"
+
+    ApiMetadata:
+      type: object
+      required:
+        - timestamp
+        - version
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+          description: Response timestamp
+        version:
+          type: string
+          example: "0.1.0"
+          description: API version

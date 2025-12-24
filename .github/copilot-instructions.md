@@ -124,6 +124,7 @@ npm run dev
 - Allow multiple votes without explicit unlock
 - Assume frontend state == backend state (will diverge in Sprint 1+)
 - Hardcode API endpoints (use environment config in `vite.config.ts` once backend exists)
+- Summerize what's done in each sprint on separate files
 
 ---
 
