@@ -96,12 +96,12 @@ const App: React.FC = () => {
               </svg>
             </div>
             <div>
-              <h1 className="text-xl font-bold text-slate-800">E-VOTING RT-01</h1>
-              <p className="text-xs text-slate-500 font-medium tracking-wider uppercase">Pemilihan Ketua RT Periode 2024-2029</p>
+              <h1 className="text-xl font-bold text-slate-800">E-VOTING RT-04</h1>
+              <p className="text-xs text-slate-500 font-medium tracking-wider uppercase">Pemilihan Ketua RT04 Bintaran Jambidan - Periode 2026-2031</p>
             </div>
           </div>
           <div className="text-right hidden sm:block">
-            <p className="text-sm font-bold text-slate-800">12 Oktober 2024</p>
+            <p className="text-sm font-bold text-slate-800">16 Januari 2026</p>
             <p className="text-xs text-slate-400">TPS 01 - Balai Warga</p>
           </div>
         </div>

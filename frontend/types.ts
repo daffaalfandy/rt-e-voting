@@ -3,6 +3,7 @@ export interface Candidate {
   id: string;
   name: string;
   description: string;
+  photo?: string;
 }
 
 export interface Vote {
