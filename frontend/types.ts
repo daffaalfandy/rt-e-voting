@@ -1,21 +1,21 @@
 
 export interface Candidate {
-  id: number;
+  id: string;
   name: string;
-  number: number;
-  vision: string;
-  photoUrl: string;
+  description: string;
 }
 
 export interface Vote {
   id: string;
-  candidateId: number;
+  candidateId: string;
   timestamp: string;
+  clientId?: string;
 }
 
 export interface ElectionResult {
-  candidateId: number;
-  count: number;
+  candidateId: string;
+  candidateName: string;
+  voteCount: number;
   percentage: number;
 }
 

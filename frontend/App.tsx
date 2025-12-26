@@ -12,6 +12,8 @@ const App: React.FC = () => {
   const [mode, setMode] = useState<AppMode>(AppMode.VOTING);
   const [selectedCandidate, setSelectedCandidate] = useState<Candidate | null>(null);
   const [isAdminOpen, setIsAdminOpen] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   // Initialize app state
   useEffect(() => {
@@ -22,28 +24,47 @@ const App: React.FC = () => {
     }
   }, []);
 
-  const handleVote = useCallback((candidateId: number) => {
-    ElectionService.castVote(candidateId);
-    setSelectedCandidate(null);
-    setMode(AppMode.LOCKED);
+  /**
+   * Handle vote submission with async API call
+   */
+  const handleVote = useCallback(async (candidate: Candidate) => {
+    try {
+      setIsSubmitting(true);
+      setError(null);
+      
+      // Submit vote to backend
+      await ElectionService.castVote(candidate.id);
+      
+      // Clear selection and lock session
+      setSelectedCandidate(null);
+      setMode(AppMode.LOCKED);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Terjadi kesalahan saat memproses suara';
+      setError(message);
+      console.error('Vote submission failed:', err);
+    } finally {
+      setIsSubmitting(false);
+    }
   }, []);
 
   const handleUnlock = useCallback(() => {
     ElectionService.unlockSession();
     setMode(AppMode.VOTING);
     setIsAdminOpen(false);
+    setError(null);
   }, []);
 
   const handleReset = useCallback(() => {
     ElectionService.resetElection();
     setMode(AppMode.VOTING);
     setIsAdminOpen(false);
+    setError(null);
   }, []);
 
-  // Admin Overlay Toggle (using a hidden gesture or subtle corner button)
+  // Admin Overlay Toggle
   const toggleAdmin = () => {
     const password = prompt("Masukkan Password Admin:");
-    if (password === 'admin123') { // Simple simulation of secure access
+    if (password === 'admin123') {
       setIsAdminOpen(true);
     } else if (password !== null) {
       alert("Password Salah!");
@@ -116,15 +137,23 @@ const App: React.FC = () => {
           <div className="w-full max-w-7xl mx-auto animate-in fade-in duration-500">
             <div className="text-center mb-12">
               <h2 className="text-4xl font-black text-slate-900 mb-4">Silakan Pilih Calon Ketua RT Anda</h2>
-              <p className="text-lg text-slate-500 max-w-2xl mx-auto">Ketuk pada foto atau tombol calon di bawah ini untuk melihat detail dan memberikan suara Anda secara digital.</p>
+              <p className="text-lg text-slate-500 max-w-2xl mx-auto">Ketuk pada calon di bawah ini untuk memilih dan memberikan suara Anda.</p>
             </div>
+            
+            {error && (
+              <div className="max-w-2xl mx-auto mb-8 bg-red-50 border border-red-200 rounded-lg p-4">
+                <p className="text-sm text-red-600">{error}</p>
+              </div>
+            )}
             
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
               {CANDIDATES.map((candidate) => (
                 <CandidateCard 
                   key={candidate.id} 
                   candidate={candidate} 
-                  onSelect={(c) => setSelectedCandidate(c)} 
+                  onSelect={() => setSelectedCandidate(candidate)}
+                  isSelected={selectedCandidate?.id === candidate.id}
+                  isLoading={isSubmitting && selectedCandidate?.id === candidate.id}
                 />
               ))}
             </div>
@@ -150,8 +179,9 @@ const App: React.FC = () => {
       {selectedCandidate && (
         <ConfirmationModal 
           candidate={selectedCandidate}
-          onConfirm={() => handleVote(selectedCandidate.id)}
+          onConfirm={() => handleVote(selectedCandidate)}
           onCancel={() => setSelectedCandidate(null)}
+          isSubmitting={isSubmitting}
         />
       )}
     </div>

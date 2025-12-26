@@ -1,8 +1,10 @@
 import express, { Express, Request, Response } from "express";
-import { initializeDatabase, closeDatabase } from "@/db/connection.js";
+import { initializeDatabase, closeDatabase, getDatabase } from "@/db/connection.js";
 import { createSchema, seedCandidates } from "@/db/schema.js";
-import { API_PORT } from "@/constants.js";
-import { successResponse } from "@/utils/response.js";
+import { API_PORT, CANDIDATES } from "@/constants.js";
+import { successResponse, validationError, conflictError } from "@/utils/response.js";
+import { ElectionResult, Vote } from "@/types.js";
+import { v4 as uuidv4 } from "uuid";
 
 const app: Express = express();
 
@@ -14,6 +16,35 @@ app.use((req: Request, res: Response, next) => {
   console.log(`${req.method} ${req.path}`);
   next();
 });
+
+// Mutex for vote submission to prevent race conditions
+let voteSubmissionLock = false;
+const voteLockQueue: Array<() => Promise<void>> = [];
+
+/**
+ * Acquire vote submission lock with queuing
+ */
+async function acquireVoteLock(): Promise<() => void> {
+  return new Promise((resolve) => {
+    const release = async () => {
+      voteSubmissionLock = false;
+      const next = voteLockQueue.shift();
+      if (next) {
+        await next();
+      }
+    };
+
+    if (!voteSubmissionLock) {
+      voteSubmissionLock = true;
+      resolve(release);
+    } else {
+      voteLockQueue.push(async () => {
+        voteSubmissionLock = true;
+        resolve(release);
+      });
+    }
+  });
+}
 
 /**
  * Health check endpoint
@@ -37,6 +68,146 @@ app.get("/", (req: Request, res: Response) => {
       version: "0.1.0",
     })
   );
+});
+
+/**
+ * GET /api/candidates
+ * Returns list of candidates with real-time vote counts
+ */
+app.get("/api/candidates", async (req: Request, res: Response) => {
+  try {
+    const db = await getDatabase();
+
+    // Get all candidates
+    const candidates = await db.all("SELECT id, name, description FROM candidates ORDER BY id");
+
+    // Get vote counts per candidate
+    const voteCounts = await db.all(
+      `SELECT candidate_id, COUNT(*) as count 
+       FROM votes 
+       GROUP BY candidate_id`
+    );
+
+    const countMap = new Map(voteCounts.map((v: any) => [v.candidate_id, v.count]));
+    const totalVotes = Array.from(countMap.values()).reduce((a, b) => a + b, 0);
+
+    // Build response with aggregated data
+    const results: ElectionResult[] = candidates.map((candidate: any) => {
+      const count = countMap.get(candidate.id) || 0;
+      const percentage = totalVotes > 0 ? (count / totalVotes) * 100 : 0;
+      return {
+        candidateId: candidate.id,
+        candidateName: candidate.name,
+        voteCount: count,
+        percentage: Math.round(percentage * 100) / 100, // Round to 2 decimals
+      };
+    });
+
+    res.json(successResponse({ candidates: results, totalVotes }));
+  } catch (error) {
+    console.error("Error fetching candidates:", error);
+    res.status(500).json(
+      successResponse({
+        error: "Failed to fetch candidates",
+      })
+    );
+  }
+});
+
+/**
+ * POST /api/vote
+ * Submit a vote with strict validation and idempotency
+ * 
+ * Request body:
+ * {
+ *   candidateId: string,        // Required: candidate ID
+ *   clientId?: string,          // Optional: client device identifier for idempotency
+ *   idempotencyKey?: string     // Optional: unique key to prevent duplicate submissions
+ * }
+ */
+app.post("/api/vote", async (req: Request, res: Response) => {
+  const release = await acquireVoteLock();
+
+  try {
+    const { candidateId, clientId, idempotencyKey } = req.body;
+
+    // Validation: candidateId is required
+    if (!candidateId || typeof candidateId !== "string") {
+      res.status(400).json(validationError("candidateId is required and must be a string"));
+      return;
+    }
+
+    // Validation: candidateId exists in candidates list
+    const candidateExists = CANDIDATES.some((c) => c.id === candidateId);
+    if (!candidateExists) {
+      res.status(400).json(validationError(`Invalid candidateId: ${candidateId}`));
+      return;
+    }
+
+    const db = await getDatabase();
+
+    // Idempotency check: if idempotencyKey provided, check if vote already exists
+    if (idempotencyKey) {
+      const existingVote = await db.get(
+        `SELECT id FROM votes WHERE id = ?`,
+        [idempotencyKey]
+      );
+
+      if (existingVote) {
+        // Vote already processed, return success
+        res.status(200).json(
+          successResponse({
+            message: "Vote already recorded",
+            voteId: idempotencyKey,
+            isDuplicate: true,
+          })
+        );
+        return;
+      }
+    }
+
+    // Create new vote record
+    const voteId = idempotencyKey || uuidv4();
+    const timestamp = new Date().toISOString();
+
+    try {
+      // Insert vote atomically
+      await db.run(
+        `INSERT INTO votes (id, candidate_id, timestamp, client_id) 
+         VALUES (?, ?, ?, ?)`,
+        [voteId, candidateId, timestamp, clientId || null]
+      );
+
+      console.log(`✓ Vote recorded: ${voteId} for candidate ${candidateId}`);
+
+      res.status(201).json(
+        successResponse({
+          message: "Vote recorded successfully",
+          voteId,
+          timestamp,
+          isDuplicate: false,
+        })
+      );
+    } catch (dbError: any) {
+      // Check if it's a unique constraint violation (duplicate vote)
+      if (dbError.message.includes("UNIQUE constraint failed")) {
+        res.status(409).json(
+          conflictError("Vote with this ID already exists")
+        );
+      } else {
+        throw dbError;
+      }
+    }
+  } catch (error) {
+    console.error("Error processing vote:", error);
+    res.status(500).json(
+      successResponse({
+        error: "Failed to process vote",
+      })
+    );
+  } finally {
+    release();
+  }
 });
 
 /**
