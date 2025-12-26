@@ -55,13 +55,13 @@ This is the master ticket for the RT E-Voting system project. The project is org
 ---
 
 ### ✅ Sprint 2 — Session Locking & Double Vote Prevention
-**Target:** Week 3 | **Status:** [ ] Not Started
+**Target:** Week 3 | **Status:** [x] Done
 
-- [ ] Session state management (LOCKED/UNLOCKED)
-- [ ] `POST /api/session/unlock` endpoint
-- [ ] Auto-lock on successful vote
-- [ ] Frontend/backend session sync
-- [ ] Failure scenarios: concurrent voters, power loss
+- [x] Session state management (LOCKED/UNLOCKED)
+- [x] `POST /api/session/unlock` endpoint
+- [x] Auto-lock on successful vote
+- [x] Frontend/backend session sync
+- [x] Failure scenarios: concurrent voters, power loss
 
 **Ticket:** [SPRINT_2-SESSION_LOCKING.md](SPRINT_2-SESSION_LOCKING.md)
 

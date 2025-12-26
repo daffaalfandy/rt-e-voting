@@ -18,6 +18,7 @@ export interface VoteCastResponse {
   voteId: string;
   timestamp: string;
   isDuplicate: boolean;
+  isLocked: boolean;
 }
 
 export interface CandidatesResponse {
@@ -179,6 +180,35 @@ class ApiService {
       return json.data;
     } catch (error) {
       console.error('Error resetting election:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Get current session lock status
+   * @returns true if session is locked, false if unlocked
+   */
+  async getSessionStatus(): Promise<{ isLocked: boolean }> {
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/session/status`, {
+        method: 'GET',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+      });
+
+      const json = await response.json();
+
+      if (!response.ok) {
+        const error = json.error || {};
+        throw new Error(
+          error.message || `HTTP ${response.status}: Failed to fetch session status`
+        );
+      }
+
+      return json.data;
+    } catch (error) {
+      console.error('Error fetching session status:', error);
       throw error;
     }
   }

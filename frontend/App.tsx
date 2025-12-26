@@ -15,13 +15,25 @@ const App: React.FC = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Initialize app state
+  // Initialize app state and sync with backend
   useEffect(() => {
-    if (ElectionService.isLocked()) {
-      setMode(AppMode.LOCKED);
-    } else {
-      setMode(AppMode.VOTING);
-    }
+    const initializeApp = async () => {
+      try {
+        // Sync session status with backend
+        const isLocked = await ElectionService.getSyncedSessionStatus();
+        setMode(isLocked ? AppMode.LOCKED : AppMode.VOTING);
+      } catch (error) {
+        console.error('Failed to sync session status:', error);
+        // Fallback to local state if backend unavailable
+        if (ElectionService.isLocked()) {
+          setMode(AppMode.LOCKED);
+        } else {
+          setMode(AppMode.VOTING);
+        }
+      }
+    };
+
+    initializeApp();
   }, []);
 
   /**

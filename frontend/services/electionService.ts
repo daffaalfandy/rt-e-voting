@@ -121,6 +121,28 @@ export class ElectionService {
   }
 
   /**
+   * Check session lock status from backend
+   * Syncs with server to ensure consistency
+   * Falls back to localStorage if offline
+   */
+  static async getSyncedSessionStatus(): Promise<boolean> {
+    try {
+      const status = await apiService.getSessionStatus();
+      // Update local cache to match backend
+      if (status.isLocked) {
+        this.lockSession();
+      } else {
+        localStorage.setItem(STORAGE_KEYS.IS_LOCKED, 'false');
+      }
+      return status.isLocked;
+    } catch (error) {
+      console.warn('Failed to fetch session status from backend, using local cache:', error);
+      // Fallback to local state
+      return this.isLocked();
+    }
+  }
+
+  /**
    * Lock the session (prevent next vote until unlocked)
    */
   static lockSession(): void {

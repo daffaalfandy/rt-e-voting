@@ -117,6 +117,8 @@ app.get("/api/candidates", async (req: Request, res: Response) => {
 /**
  * POST /api/vote
  * Submit a vote with strict validation and idempotency
+ * Session must be UNLOCKED to vote
+ * Auto-locks session after successful vote
  * 
  * Request body:
  * {
@@ -146,7 +148,8 @@ app.post("/api/vote", async (req: Request, res: Response) => {
 
     const db = await getDatabase();
 
-    // Idempotency check: if idempotencyKey provided, check if vote already exists
+    // Idempotency check FIRST: if idempotencyKey provided, check if vote already exists
+    // This must come before lock check so duplicate requests always succeed
     if (idempotencyKey) {
       const existingVote = await db.get(
         `SELECT id FROM votes WHERE id = ?`,
@@ -154,16 +157,30 @@ app.post("/api/vote", async (req: Request, res: Response) => {
       );
 
       if (existingVote) {
-        // Vote already processed, return success
+        // Vote already processed, ensure session is locked and return success
+        await db.run(
+          `UPDATE session_state SET is_locked = 1, updated_at = datetime('now', 'utc') WHERE id = 1`,
+          []
+        );
         res.status(200).json(
           successResponse({
             message: "Vote already recorded",
             voteId: idempotencyKey,
             isDuplicate: true,
+            isLocked: true,
           })
         );
         return;
       }
+    }
+
+    // THEN check session lock status for new votes
+    const sessionState = await db.get(`SELECT is_locked FROM session_state WHERE id = 1`);
+    if (sessionState?.is_locked === 1) {
+      res.status(403).json(
+        validationError("Session is locked. Admin must unlock session before voting.")
+      );
+      return;
     }
 
     // Create new vote record
@@ -171,14 +188,21 @@ app.post("/api/vote", async (req: Request, res: Response) => {
     const timestamp = new Date().toISOString();
 
     try {
-      // Insert vote atomically
+      // Insert vote atomically and auto-lock session
       await db.run(
         `INSERT INTO votes (id, candidate_id, timestamp, client_id) 
          VALUES (?, ?, ?, ?)`,
         [voteId, candidateId, timestamp, clientId || null]
       );
 
+      // Auto-lock session after successful vote
+      await db.run(
+        `UPDATE session_state SET is_locked = 1, updated_at = datetime('now', 'utc') WHERE id = 1`,
+        []
+      );
+
       console.log(`✓ Vote recorded: ${voteId} for candidate ${candidateId}`);
+      console.log(`✓ Session auto-locked`);
 
       res.status(201).json(
         successResponse({
@@ -186,6 +210,7 @@ app.post("/api/vote", async (req: Request, res: Response) => {
           voteId,
           timestamp,
           isDuplicate: false,
+          isLocked: true,
         })
       );
     } catch (dbError: any) {
@@ -207,6 +232,41 @@ app.post("/api/vote", async (req: Request, res: Response) => {
     );
   } finally {
     release();
+  }
+});
+
+/**
+ * GET /api/session/status
+ * Get current session lock status
+ * Returns whether session is locked (true) or unlocked (false)
+ */
+app.get("/api/session/status", async (req: Request, res: Response) => {
+  try {
+    const db = await getDatabase();
+
+    const sessionState = await db.get(`SELECT is_locked FROM session_state WHERE id = 1`);
+    
+    if (!sessionState) {
+      res.status(500).json(
+        successResponse({
+          error: "Session state not initialized",
+        })
+      );
+      return;
+    }
+
+    res.status(200).json(
+      successResponse({
+        isLocked: sessionState.is_locked === 1,
+      })
+    );
+  } catch (error) {
+    console.error("Error fetching session status:", error);
+    res.status(500).json(
+      successResponse({
+        error: "Failed to fetch session status",
+      })
+    );
   }
 });
 
