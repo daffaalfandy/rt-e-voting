@@ -25,3 +25,5 @@ export enum AppMode {
   LOCKED = 'LOCKED',
   ADMIN = 'ADMIN'
 }
+
+export type ElectionStatus = 'VOTING' | 'COMPLETED';

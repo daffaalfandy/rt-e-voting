@@ -31,6 +31,7 @@ export const CANDIDATES: Candidate[] = [
 export const STORAGE_KEYS = {
   VOTES: 'rt_election_votes',
   IS_LOCKED: 'rt_election_locked',
-  CLIENT_ID: 'rt_client_id'
+  CLIENT_ID: 'rt_client_id',
+  ELECTION_STATUS: 'rt_election_status'
 };
 

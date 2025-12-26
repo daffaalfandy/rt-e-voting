@@ -1,5 +1,5 @@
 
-import { Vote, ElectionResult, Candidate } from '../types';
+import { Vote, ElectionResult, Candidate, ElectionStatus } from '../types';
 import { STORAGE_KEYS, CANDIDATES } from '../constants';
 import apiService from './apiService';
 
@@ -194,5 +194,34 @@ export class ElectionService {
     // Always clear local state
     localStorage.removeItem(STORAGE_KEYS.VOTES);
     localStorage.setItem(STORAGE_KEYS.IS_LOCKED, 'false');
+  }
+
+  /**
+   * Get election status (VOTING or COMPLETED)
+   * Syncs with backend to determine if results are visible
+   */
+  static async getElectionStatus(): Promise<ElectionStatus> {
+    try {
+      const response = await apiService.getElectionStatus();
+      return response.status;
+    } catch (error) {
+      console.warn('Failed to fetch election status from backend:', error);
+      // Default to VOTING if unable to fetch
+      return 'VOTING';
+    }
+  }
+
+  /**
+   * Complete the election (mark as done, results become visible)
+   * Called by admin when all voting is finished
+   */
+  static async completeElection(password: string): Promise<void> {
+    try {
+      await apiService.completeElection(password);
+      localStorage.setItem(STORAGE_KEYS.ELECTION_STATUS, 'COMPLETED');
+    } catch (error) {
+      console.error('Failed to complete election:', error);
+      throw error;
+    }
   }
 }

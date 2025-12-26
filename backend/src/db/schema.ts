@@ -27,6 +27,7 @@ export async function createSchema(): Promise<void> {
       candidate_id TEXT NOT NULL,
       timestamp TEXT NOT NULL,
       client_id TEXT,
+      device_id TEXT,
       created_at TEXT NOT NULL DEFAULT (datetime('now', 'utc')),
       FOREIGN KEY (candidate_id) REFERENCES candidates(id) ON DELETE RESTRICT
     );
@@ -54,11 +55,30 @@ export async function createSchema(): Promise<void> {
     );
   `);
 
+  // Create election status table (single record)
+  // Tracks if election is in VOTING or COMPLETED state
+  await db.exec(`
+    CREATE TABLE IF NOT EXISTS election_status (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      status TEXT NOT NULL DEFAULT 'VOTING' CHECK (status IN ('VOTING', 'COMPLETED')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now', 'utc'))
+    );
+  `);
+
   // Initialize session state if not exists
   await db.run(
     `
     INSERT OR IGNORE INTO session_state (id, is_locked) 
     VALUES (1, 0);
+    `,
+    []
+  );
+
+  // Initialize election status if not exists
+  await db.run(
+    `
+    INSERT OR IGNORE INTO election_status (id, status) 
+    VALUES (1, 'VOTING');
     `,
     []
   );

@@ -51,6 +51,26 @@ export interface ElectionResetResponse {
   isLocked: boolean;
 }
 
+export interface ResultsResponse {
+  results: Array<{
+    candidateId: string;
+    candidateName: string;
+    voteCount: number;
+    percentage: number;
+  }>;
+  totalVotes: number;
+  electionStatus: 'VOTING' | 'COMPLETED';
+}
+
+export interface ElectionStatusResponse {
+  status: 'VOTING' | 'COMPLETED';
+}
+
+export interface ElectionCompleteResponse {
+  message: string;
+  status: 'COMPLETED';
+}
+
 class ApiService {
   /**
    * Get all candidates with current vote counts
@@ -209,6 +229,97 @@ class ApiService {
       return json.data;
     } catch (error) {
       console.error('Error fetching session status:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Get election results with vote aggregation
+   * Results are available regardless of election status, but UI controls visibility
+   * @returns Aggregated results, vote counts, and election status
+   */
+  async getResults(): Promise<ResultsResponse> {
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/results`, {
+        method: 'GET',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+      });
+
+      const json = await response.json();
+
+      if (!response.ok) {
+        const error = json.error || {};
+        throw new Error(
+          error.message || `HTTP ${response.status}: Failed to fetch results`
+        );
+      }
+
+      return json.data;
+    } catch (error) {
+      console.error('Error fetching results:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Get current election status (VOTING or COMPLETED)
+   * @returns Election status
+   */
+  async getElectionStatus(): Promise<ElectionStatusResponse> {
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/election/status`, {
+        method: 'GET',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+      });
+
+      const json = await response.json();
+
+      if (!response.ok) {
+        const error = json.error || {};
+        throw new Error(
+          error.message || `HTTP ${response.status}: Failed to fetch election status`
+        );
+      }
+
+      return json.data;
+    } catch (error) {
+      console.error('Error fetching election status:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Mark election as COMPLETED
+   * Results will be visible after this is called
+   * @param password - Admin password
+   * @throws {Error} If completion fails or unauthorized
+   */
+  async completeElection(password: string): Promise<ElectionCompleteResponse> {
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/election/complete`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ password }),
+      });
+
+      const json = await response.json();
+
+      if (!response.ok) {
+        const error = json.error || {};
+        throw new Error(
+          error.message || `HTTP ${response.status}: Failed to complete election`
+        );
+      }
+
+      return json.data;
+    } catch (error) {
+      console.error('Error completing election:', error);
       throw error;
     }
   }

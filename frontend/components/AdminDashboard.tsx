@@ -3,34 +3,40 @@ import React, { useMemo, useEffect, useState } from 'react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts';
 import { ElectionService } from '../services/electionService';
 import { CANDIDATES } from '../constants';
-import { ElectionResult } from '../types';
+import { ElectionResult, ElectionStatus } from '../types';
 import { Button } from './ui/Button';
 
 export const AdminDashboard: React.FC<{ onUnlock: (password: string) => Promise<void>, onReset: (password: string) => Promise<void> }> = ({ onUnlock, onReset }) => {
   const [results, setResults] = useState<ElectionResult[]>([]);
+  const [electionStatus, setElectionStatus] = useState<ElectionStatus>('VOTING');
   const [isLoading, setIsLoading] = useState(true);
   const [isUnlocking, setIsUnlocking] = useState(false);
   const [isResetting, setIsResetting] = useState(false);
+  const [isCompleting, setIsCompleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   
   useEffect(() => {
-    const fetchResults = async () => {
+    const fetchData = async () => {
       try {
         setIsLoading(true);
+        // Fetch results
         const data = await ElectionService.getResults();
         setResults(data);
+        
+        // Fetch election status
+        const status = await ElectionService.getElectionStatus();
+        setElectionStatus(status);
       } catch (error) {
-        console.error('Failed to fetch results:', error);
-        // Fallback to local cache
+        console.error('Failed to fetch data:', error);
         setResults([]);
       } finally {
         setIsLoading(false);
       }
     };
 
-    fetchResults();
+    fetchData();
     // Refresh every 2 seconds for real-time updates
-    const interval = setInterval(fetchResults, 2000);
+    const interval = setInterval(fetchData, 2000);
     return () => clearInterval(interval);
   }, []);
 
@@ -67,6 +73,25 @@ export const AdminDashboard: React.FC<{ onUnlock: (password: string) => Promise<
       setIsResetting(false);
     }
   };
+
+  const handleCompleteElection = async () => {
+    if (!confirm("Apakah Anda yakin ingin menyelesaikan pemilihan? Data suara akan terkunci dan tidak dapat diubah.")) return;
+
+    const password = prompt("Masukkan password admin untuk konfirmasi:");
+    if (!password) return;
+
+    try {
+      setIsCompleting(true);
+      setError(null);
+      await ElectionService.completeElection(password);
+      setElectionStatus('COMPLETED');
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Gagal menyelesaikan pemilihan';
+      setError(message);
+    } finally {
+      setIsCompleting(false);
+    }
+  };
   
   const chartData = useMemo(() => {
     return results.map((r, idx) => ({
@@ -85,17 +110,62 @@ export const AdminDashboard: React.FC<{ onUnlock: (password: string) => Promise<
 
   const COLORS = ['#2563eb', '#10b981', '#f59e0b', '#ef4444'];
 
+  // Show blocked message during VOTING state
+  if (electionStatus === 'VOTING') {
+    return (
+      <div className="min-h-screen bg-slate-50 py-12 px-4 flex items-center justify-center">
+        <div className="max-w-md w-full bg-white rounded-2xl shadow-lg p-8 text-center">
+          <div className="w-16 h-16 mx-auto mb-6 bg-yellow-100 rounded-full flex items-center justify-center">
+            <svg className="w-8 h-8 text-yellow-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4v.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+          </div>
+          <h1 className="text-2xl font-bold text-slate-800 mb-4">Pemilihan Sedang Berlangsung</h1>
+          <p className="text-slate-600 mb-8">
+            Hasil pemilihan hanya dapat ditampilkan setelah pemilihan selesai.
+          </p>
+          <p className="text-sm text-slate-500 mb-6">
+            Tekan tombol "Selesaikan Pemilihan" untuk mengakhiri periode voting dan menampilkan hasil akhir.
+          </p>
+          <Button 
+            variant="default" 
+            onClick={handleCompleteElection} 
+            disabled={isCompleting}
+            className="w-full"
+          >
+            {isCompleting ? 'Memproses...' : '✓ Selesaikan Pemilihan'}
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="max-w-6xl mx-auto p-6">
       <div className="flex flex-col md:flex-row justify-between items-center mb-8 gap-4">
         <div>
           <h1 className="text-3xl font-bold text-slate-800">Admin Dashboard Pemilihan</h1>
-          <p className="text-slate-500">Total Suara Masuk: <span className="font-bold text-blue-600">{totalVotes}</span></p>
+          <p className="text-slate-500">
+            Total Suara: <span className="font-bold text-blue-600">{totalVotes}</span> 
+            <span className="ml-4 inline-block px-3 py-1 rounded-full text-sm font-semibold" style={{
+              backgroundColor: electionStatus === 'COMPLETED' ? '#dcfce7' : '#fef3c7',
+              color: electionStatus === 'COMPLETED' ? '#166534' : '#92400e'
+            }}>
+              {electionStatus === 'COMPLETED' ? '✓ Pemilihan Selesai' : '● Pemilihan Berlangsung'}
+            </span>
+          </p>
           {isLoading && <p className="text-xs text-slate-400 mt-1">Memperbarui data...</p>}
         </div>
-        <div className="flex gap-3">
+        <div className="flex gap-3 flex-wrap justify-end">
           <Button variant="secondary" onClick={handleUnlock} disabled={isUnlocking}>
             {isUnlocking ? 'Memproses...' : 'Unlock Sesi Berikutnya'}
+          </Button>
+          <Button 
+            variant="default" 
+            onClick={handleCompleteElection} 
+            disabled={isCompleting || electionStatus === 'COMPLETED'}
+          >
+            {isCompleting ? 'Memproses...' : '✓ Selesaikan Pemilihan'}
           </Button>
           <Button variant="danger" onClick={handleReset} disabled={isResetting}>
             {isResetting ? 'Memproses...' : 'Reset Pemilihan'}
@@ -111,7 +181,7 @@ export const AdminDashboard: React.FC<{ onUnlock: (password: string) => Promise<
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 bg-white p-6 rounded-2xl shadow-sm border border-slate-100">
-          <h2 className="text-xl font-semibold mb-6">Tally Suara Real-time</h2>
+          <h2 className="text-xl font-semibold mb-6">Tally Suara {electionStatus === 'COMPLETED' ? 'Akhir' : 'Real-time'}</h2>
           <div className="h-80 w-full">
             {chartData.length > 0 ? (
               <ResponsiveContainer width="100%" height="100%">

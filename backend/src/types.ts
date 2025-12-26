@@ -25,6 +25,17 @@ export interface SessionState {
   lastUnlockTime?: string; // ISO 8601
 }
 
+export interface ElectionStatus {
+  status: "VOTING" | "COMPLETED"; // VOTING = election in progress, COMPLETED = all voting done
+  timestamp: string; // ISO 8601, when status was set
+}
+
+export interface ResultsResponse {
+  results: ElectionResult[];
+  totalVotes: number;
+  electionStatus: "VOTING" | "COMPLETED";
+}
+
 // API Response Envelope
 export interface ApiResponse<T> {
   success: boolean;
