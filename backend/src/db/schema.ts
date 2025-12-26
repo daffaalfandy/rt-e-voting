@@ -65,6 +65,35 @@ export async function createSchema(): Promise<void> {
     );
   `);
 
+  // Create reset token tracking table (single record)
+  // Stores temporary token for two-step reset confirmation
+  await db.exec(`
+    CREATE TABLE IF NOT EXISTS reset_token (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      token TEXT UNIQUE,
+      created_at TEXT NOT NULL DEFAULT (datetime('now', 'utc')),
+      expires_at TEXT NOT NULL
+    );
+  `);
+
+  // Create reset log table (append-only)
+  // Audits all reset events with metadata
+  await db.exec(`
+    CREATE TABLE IF NOT EXISTS reset_log (
+      id TEXT PRIMARY KEY,
+      token TEXT,
+      votes_cleared INTEGER NOT NULL,
+      session_locked_before INTEGER NOT NULL,
+      completed_at TEXT NOT NULL DEFAULT (datetime('now', 'utc'))
+    );
+  `);
+
+  // Create index on reset_log timestamp for chronological queries
+  await db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_reset_log_completed_at 
+    ON reset_log(completed_at);
+  `);
+
   // Initialize session state if not exists
   await db.run(
     `

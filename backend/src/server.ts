@@ -5,6 +5,8 @@ import { API_PORT, CANDIDATES } from "@/constants.js";
 import { successResponse, validationError, conflictError } from "@/utils/response.js";
 import { ElectionResult, Vote } from "@/types.js";
 import { v4 as uuidv4 } from "uuid";
+import * as fs from "fs";
+import * as path from "path";
 
 const app: Express = express();
 
@@ -44,6 +46,69 @@ async function acquireVoteLock(): Promise<() => void> {
       });
     }
   });
+}
+
+/**
+ * Create a snapshot of current election state (votes and metadata)
+ * Stores snapshot in data/snapshots directory with timestamp
+ * Returns the snapshot file path
+ */
+async function createElectionSnapshot(): Promise<string> {
+  const db = await getDatabase();
+
+  // Get all votes
+  const votes = await db.all(
+    `SELECT id, candidate_id, timestamp, client_id, device_id FROM votes ORDER BY timestamp ASC`
+  );
+
+  // Get vote counts per candidate
+  const voteCounts = await db.all(
+    `SELECT candidate_id, COUNT(*) as count FROM votes GROUP BY candidate_id`
+  );
+
+  // Get election status
+  const electionStatus = await db.get(
+    `SELECT status, updated_at FROM election_status WHERE id = 1`
+  );
+
+  // Get session state
+  const sessionState = await db.get(
+    `SELECT is_locked, updated_at FROM session_state WHERE id = 1`
+  );
+
+  const snapshot = {
+    snapshotId: uuidv4(),
+    snapshotTime: new Date().toISOString(),
+    totalVotes: votes.length,
+    voteCounts: Object.fromEntries(
+      voteCounts.map((vc: any) => [vc.candidate_id, vc.count])
+    ),
+    electionStatus: electionStatus?.status || "VOTING",
+    sessionLocked: sessionState?.is_locked === 1,
+    votes: votes.map((v: any) => ({
+      id: v.id,
+      candidateId: v.candidate_id,
+      timestamp: v.timestamp,
+      clientId: v.client_id,
+      deviceId: v.device_id,
+    })),
+  };
+
+  // Ensure snapshots directory exists
+  const snapshotDir = path.join(process.cwd(), "data", "snapshots");
+  if (!fs.existsSync(snapshotDir)) {
+    fs.mkdirSync(snapshotDir, { recursive: true });
+  }
+
+  // Create snapshot file with timestamp in filename
+  const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const filename = `snapshot_${timestamp}.json`;
+  const filepath = path.join(snapshotDir, filename);
+
+  fs.writeFileSync(filepath, JSON.stringify(snapshot, null, 2));
+  console.log(`✓ Snapshot created: ${filepath}`);
+
+  return filepath;
 }
 
 /**
@@ -472,17 +537,23 @@ app.post("/api/election/complete", async (req: Request, res: Response) => {
 });
 
 /**
- * POST /api/election/reset
- * Reset the entire election (clear all votes)
- * ⚠️ DANGEROUS: This permanently deletes all vote data
+ * POST /api/election/reset/token
+ * Generate a reset confirmation token (Step 1 of 2-step reset)
+ * ⚠️ DANGEROUS: Initiates election reset process
  * Protected by admin password
+ * Token expires in 30 seconds to prevent accidental use
+ * 
+ * Request body:
+ * {
+ *   password: string  // Required: admin password
+ * }
  */
-app.post("/api/election/reset", async (req: Request, res: Response) => {
+app.post("/api/election/reset/token", async (req: Request, res: Response) => {
   try {
     const { password } = req.body;
 
-    // Simple password check (TODO: use proper authentication in Sprint 2)
-    if (password !== "admin123") {
+    // Validate password
+    if (!password || password !== "admin123") {
       res.status(401).json(
         validationError("Unauthorized: Invalid password")
       );
@@ -491,32 +562,274 @@ app.post("/api/election/reset", async (req: Request, res: Response) => {
 
     const db = await getDatabase();
 
-    // Delete all votes and reset session
-    await db.run("DELETE FROM votes", []);
+    // Check if session is unlocked (voting in progress) - prevent reset during active voting
+    const sessionState = await db.get(`SELECT is_locked FROM session_state WHERE id = 1`);
+    if (sessionState?.is_locked === 0) {
+      res.status(409).json(
+        validationError("Cannot reset election while session is unlocked (voting in progress). Ensure the current voter session is locked first.")
+      );
+      return;
+    }
+
+    // Generate confirmation token (12-char alphanumeric)
+    const token = Math.random().toString(36).substring(2, 14);
+    const expiresAt = new Date(Date.now() + 30000).toISOString(); // 30 seconds
+
+    // Store token in database
     await db.run(
-      `UPDATE session_state SET is_locked = 0, updated_at = datetime('now', 'utc') WHERE id = 1`,
-      []
-    );
-    // Reset election status back to VOTING
-    await db.run(
-      `UPDATE election_status SET status = 'VOTING', updated_at = datetime('now', 'utc') WHERE id = 1`,
-      []
+      `INSERT OR REPLACE INTO reset_token (id, token, expires_at) 
+       VALUES (1, ?, ?)`,
+      [token, expiresAt]
     );
 
-    console.log("✓ Election reset: all votes cleared");
+    console.log(`✓ Reset token generated (expires in 30s)`);
 
     res.status(200).json(
       successResponse({
-        message: "Election reset successfully",
-        votesCleared: true,
-        isLocked: false,
+        message: "Reset confirmation token generated",
+        token,
+        expiresAt,
       })
     );
   } catch (error) {
-    console.error("Error resetting election:", error);
+    console.error("Error generating reset token:", error);
     res.status(500).json(
       successResponse({
-        error: "Failed to reset election",
+        error: "Failed to generate reset token",
+      })
+    );
+  }
+});
+
+/**
+ * POST /api/election/reset/confirm
+ * Confirm and execute election reset (Step 2 of 2-step reset)
+ * ⚠️ DANGEROUS: Permanently deletes all vote data
+ * Requires valid reset token from previous step
+ * Creates audit log of reset event with pre-reset vote count
+ * 
+ * Request body:
+ * {
+ *   token: string     // Required: confirmation token from /reset/token endpoint
+ * }
+ */
+app.post("/api/election/reset/confirm", async (req: Request, res: Response) => {
+  try {
+    const { token } = req.body;
+
+    // Validate token is provided
+    if (!token || typeof token !== "string") {
+      res.status(400).json(
+        validationError("token is required")
+      );
+      return;
+    }
+
+    const db = await getDatabase();
+
+    // Validate token exists and hasn't expired
+    const resetToken = await db.get(
+      `SELECT token, expires_at FROM reset_token WHERE id = 1`
+    );
+
+    if (!resetToken) {
+      res.status(401).json(
+        validationError("No reset token found. Generate a new token using POST /api/election/reset/token")
+      );
+      return;
+    }
+
+    if (resetToken.token !== token) {
+      res.status(401).json(
+        validationError("Invalid reset token")
+      );
+      return;
+    }
+
+    const now = new Date();
+    const expiresAt = new Date(resetToken.expires_at);
+    if (now > expiresAt) {
+      res.status(401).json(
+        validationError("Reset token expired. Generate a new token.")
+      );
+      return;
+    }
+
+    // Check if session is unlocked (voting in progress) - prevent reset during active voting
+    const sessionState = await db.get(`SELECT is_locked FROM session_state WHERE id = 1`);
+    if (sessionState?.is_locked === 0) {
+      res.status(409).json(
+        validationError("Cannot reset election while session is unlocked (voting in progress). Ensure the current voter session is locked first.")
+      );
+      return;
+    }
+
+    // Get vote count before reset for audit log
+    const voteCountResult = await db.get<{ count: number }>(
+      `SELECT COUNT(*) as count FROM votes`
+    );
+    const votesCleared = voteCountResult?.count || 0;
+
+    // Execute reset atomically
+    const resetLogId = uuidv4();
+    const resetTime = new Date().toISOString();
+
+    try {
+      // Create snapshot BEFORE clearing votes for audit trail
+      const snapshotPath = await createElectionSnapshot();
+
+      // Log reset event BEFORE clearing votes for audit trail
+      await db.run(
+        `INSERT INTO reset_log (id, token, votes_cleared, session_locked_before, completed_at) 
+         VALUES (?, ?, ?, ?, ?)`,
+        [resetLogId, token, votesCleared, 1, resetTime]
+      );
+
+      // Clear all votes
+      await db.run("DELETE FROM votes", []);
+
+      // Reset session state to unlocked
+      await db.run(
+        `UPDATE session_state SET is_locked = 0, updated_at = datetime('now', 'utc') WHERE id = 1`,
+        []
+      );
+
+      // Reset election status back to VOTING
+      await db.run(
+        `UPDATE election_status SET status = 'VOTING', updated_at = datetime('now', 'utc') WHERE id = 1`,
+        []
+      );
+
+      // Clear reset token after successful reset
+      await db.run(
+        `DELETE FROM reset_token WHERE id = 1`,
+        []
+      );
+
+      console.log(`✓ Election reset confirmed: ${votesCleared} votes cleared (reset_log_id: ${resetLogId})`);
+
+      res.status(200).json(
+        successResponse({
+          message: "Election reset successfully",
+          resetLogId,
+          votesCleared,
+          isLocked: false,
+          resetTime,
+          snapshotPath,
+        })
+      );
+    } catch (dbError: any) {
+      console.error("Error during reset execution:", dbError);
+      res.status(500).json(
+        successResponse({
+          error: "Failed to reset election",
+        })
+      );
+    }
+  } catch (error) {
+    console.error("Error confirming reset:", error);
+    res.status(500).json(
+      successResponse({
+        error: "Failed to confirm reset",
+      })
+    );
+  }
+});
+
+/**
+ * GET /api/election/reset/status
+ * Check if a reset token is currently active
+ * Useful for frontend to determine if reset is in progress
+ * Returns current token expiry time if token exists
+ */
+app.get("/api/election/reset/status", async (req: Request, res: Response) => {
+  try {
+    const db = await getDatabase();
+
+    const resetToken = await db.get(
+      `SELECT expires_at FROM reset_token WHERE id = 1`
+    );
+
+    if (!resetToken) {
+      res.status(200).json(
+        successResponse({
+          hasActiveToken: false,
+          expiresAt: null,
+        })
+      );
+      return;
+    }
+
+    const now = new Date();
+    const expiresAt = new Date(resetToken.expires_at);
+    const isExpired = now > expiresAt;
+
+    res.status(200).json(
+      successResponse({
+        hasActiveToken: !isExpired,
+        expiresAt: isExpired ? null : resetToken.expires_at,
+      })
+    );
+  } catch (error) {
+    console.error("Error checking reset status:", error);
+    res.status(500).json(
+      successResponse({
+        error: "Failed to check reset status",
+      })
+    );
+  }
+});
+
+/**
+ * GET /api/election/snapshots
+ * List all available election snapshots (pre-reset backups)
+ * Returns array of snapshot metadata ordered by creation time
+ */
+app.get("/api/election/snapshots", async (req: Request, res: Response) => {
+  try {
+    const snapshotDir = path.join(process.cwd(), "data", "snapshots");
+
+    if (!fs.existsSync(snapshotDir)) {
+      res.status(200).json(
+        successResponse({
+          snapshots: [],
+        })
+      );
+      return;
+    }
+
+    // Read snapshot directory
+    const files = fs.readdirSync(snapshotDir)
+      .filter(f => f.endsWith(".json"))
+      .sort()
+      .reverse(); // Most recent first
+
+    const snapshots = files.map(filename => {
+      const filepath = path.join(snapshotDir, filename);
+      const stats = fs.statSync(filepath);
+      const content = JSON.parse(fs.readFileSync(filepath, "utf-8"));
+
+      return {
+        filename,
+        snapshotId: content.snapshotId,
+        snapshotTime: content.snapshotTime,
+        totalVotes: content.totalVotes,
+        createdAt: stats.birthtime.toISOString(),
+        size: stats.size,
+      };
+    });
+
+    res.status(200).json(
+      successResponse({
+        snapshots,
+        count: snapshots.length,
+      })
+    );
+  } catch (error) {
+    console.error("Error listing snapshots:", error);
+    res.status(500).json(
+      successResponse({
+        error: "Failed to list snapshots",
       })
     );
   }

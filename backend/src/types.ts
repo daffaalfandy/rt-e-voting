@@ -36,6 +36,19 @@ export interface ResultsResponse {
   electionStatus: "VOTING" | "COMPLETED";
 }
 
+export interface ResetLog {
+  id: string;
+  token?: string;
+  votesCleared: number;
+  sessionLockedBefore: boolean;
+  completedAt: string; // ISO 8601
+}
+
+export interface ResetTokenResponse {
+  token: string;
+  expiresAt: string; // ISO 8601
+}
+
 // API Response Envelope
 export interface ApiResponse<T> {
   success: boolean;

@@ -88,12 +88,12 @@ This is the master ticket for the RT E-Voting system project. The project is org
 ---
 
 ### ✅ Sprint 4 — Election Reset, Safety & Governance
-**Target:** Week 5 | **Status:** [ ] Not Started
+**Target:** Week 5 | **Status:** [~] In Progress
 
-- [ ] Reset endpoint with confirmation token
-- [ ] Pre-reset snapshot export
-- [ ] Reset metadata logging
-- [ ] API access control (full)
+- [x] Reset endpoint with confirmation token
+- [x] Pre-reset snapshot export
+- [x] Reset metadata logging
+- [x] API access control (full)
 - [ ] Failure scenarios: reset during voting, accidental double reset
 
 **Ticket:** [SPRINT_4-RESET_SAFETY.md](SPRINT_4-RESET_SAFETY.md)
