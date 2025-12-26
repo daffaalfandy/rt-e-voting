@@ -211,6 +211,95 @@ app.post("/api/vote", async (req: Request, res: Response) => {
 });
 
 /**
+ * POST /api/session/unlock
+ * Unlock the current session to allow next voter
+ * Protected by admin password
+ */
+app.post("/api/session/unlock", async (req: Request, res: Response) => {
+  try {
+    const { password } = req.body;
+
+    // Simple password check (TODO: use proper authentication in Sprint 2)
+    if (password !== "admin123") {
+      res.status(401).json(
+        validationError("Unauthorized: Invalid password")
+      );
+      return;
+    }
+
+    const db = await getDatabase();
+
+    // Update session state to unlocked
+    await db.run(
+      `UPDATE session_state SET is_locked = 0, updated_at = datetime('now', 'utc') WHERE id = 1`,
+      []
+    );
+
+    console.log("✓ Session unlocked");
+
+    res.status(200).json(
+      successResponse({
+        message: "Session unlocked successfully",
+        isLocked: false,
+      })
+    );
+  } catch (error) {
+    console.error("Error unlocking session:", error);
+    res.status(500).json(
+      successResponse({
+        error: "Failed to unlock session",
+      })
+    );
+  }
+});
+
+/**
+ * POST /api/election/reset
+ * Reset the entire election (clear all votes)
+ * ⚠️ DANGEROUS: This permanently deletes all vote data
+ * Protected by admin password
+ */
+app.post("/api/election/reset", async (req: Request, res: Response) => {
+  try {
+    const { password } = req.body;
+
+    // Simple password check (TODO: use proper authentication in Sprint 2)
+    if (password !== "admin123") {
+      res.status(401).json(
+        validationError("Unauthorized: Invalid password")
+      );
+      return;
+    }
+
+    const db = await getDatabase();
+
+    // Delete all votes and reset session
+    await db.run("DELETE FROM votes", []);
+    await db.run(
+      `UPDATE session_state SET is_locked = 0, updated_at = datetime('now', 'utc') WHERE id = 1`,
+      []
+    );
+
+    console.log("✓ Election reset: all votes cleared");
+
+    res.status(200).json(
+      successResponse({
+        message: "Election reset successfully",
+        votesCleared: true,
+        isLocked: false,
+      })
+    );
+  } catch (error) {
+    console.error("Error resetting election:", error);
+    res.status(500).json(
+      successResponse({
+        error: "Failed to reset election",
+      })
+    );
+  }
+});
+
+/**
  * Initialize server with graceful shutdown
  */
 export async function startServer(): Promise<void> {

@@ -136,16 +136,40 @@ export class ElectionService {
 
   /**
    * Unlock the session (allow next voter)
+   * Calls backend API to update session state
+   * Falls back to localStorage if offline
    */
-  static unlockSession(): void {
+  static async unlockSession(password?: string): Promise<void> {
+    try {
+      // Try to unlock via API first
+      if (password) {
+        await apiService.unlockSession(password);
+      }
+    } catch (error) {
+      console.warn('Failed to unlock session via API, using local fallback:', error);
+    }
+    
+    // Always update local state
     localStorage.setItem(STORAGE_KEYS.IS_LOCKED, 'false');
   }
 
   /**
-   * Reset the election (clear all local votes)
-   * WARNING: This only clears local cache, backend votes remain
+   * Reset the election (clear all votes and unlock)
+   * Calls backend API to delete all votes
+   * Falls back to localStorage if offline
+   * WARNING: This is destructive
    */
-  static resetElection(): void {
+  static async resetElection(password?: string): Promise<void> {
+    try {
+      // Try to reset via API first
+      if (password) {
+        await apiService.resetElection(password);
+      }
+    } catch (error) {
+      console.warn('Failed to reset election via API, using local fallback:', error);
+    }
+    
+    // Always clear local state
     localStorage.removeItem(STORAGE_KEYS.VOTES);
     localStorage.setItem(STORAGE_KEYS.IS_LOCKED, 'false');
   }

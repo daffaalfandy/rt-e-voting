@@ -6,9 +6,12 @@ import { CANDIDATES } from '../constants';
 import { ElectionResult } from '../types';
 import { Button } from './ui/Button';
 
-export const AdminDashboard: React.FC<{ onUnlock: () => void, onReset: () => void }> = ({ onUnlock, onReset }) => {
+export const AdminDashboard: React.FC<{ onUnlock: (password: string) => Promise<void>, onReset: (password: string) => Promise<void> }> = ({ onUnlock, onReset }) => {
   const [results, setResults] = useState<ElectionResult[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [isUnlocking, setIsUnlocking] = useState(false);
+  const [isResetting, setIsResetting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   
   useEffect(() => {
     const fetchResults = async () => {
@@ -30,6 +33,40 @@ export const AdminDashboard: React.FC<{ onUnlock: () => void, onReset: () => voi
     const interval = setInterval(fetchResults, 2000);
     return () => clearInterval(interval);
   }, []);
+
+  const handleUnlock = async () => {
+    const password = prompt("Masukkan password admin:");
+    if (!password) return;
+
+    try {
+      setIsUnlocking(true);
+      setError(null);
+      await onUnlock(password);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Gagal unlock sesi';
+      setError(message);
+    } finally {
+      setIsUnlocking(false);
+    }
+  };
+
+  const handleReset = async () => {
+    if (!confirm("Apakah Anda yakin ingin menghapus SEMUA data suara?")) return;
+
+    const password = prompt("Masukkan password admin untuk konfirmasi:");
+    if (!password) return;
+
+    try {
+      setIsResetting(true);
+      setError(null);
+      await onReset(password);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Gagal reset pemilihan';
+      setError(message);
+    } finally {
+      setIsResetting(false);
+    }
+  };
   
   const chartData = useMemo(() => {
     return results.map((r, idx) => ({
@@ -57,18 +94,20 @@ export const AdminDashboard: React.FC<{ onUnlock: () => void, onReset: () => voi
           {isLoading && <p className="text-xs text-slate-400 mt-1">Memperbarui data...</p>}
         </div>
         <div className="flex gap-3">
-          <Button variant="secondary" onClick={onUnlock}>
-            Unlock Sesi Berikutnya
+          <Button variant="secondary" onClick={handleUnlock} disabled={isUnlocking}>
+            {isUnlocking ? 'Memproses...' : 'Unlock Sesi Berikutnya'}
           </Button>
-          <Button variant="danger" onClick={() => {
-            if(confirm("Apakah Anda yakin ingin menghapus SEMUA data suara?")) {
-              onReset();
-            }
-          }}>
-            Reset Pemilihan
+          <Button variant="danger" onClick={handleReset} disabled={isResetting}>
+            {isResetting ? 'Memproses...' : 'Reset Pemilihan'}
           </Button>
         </div>
       </div>
+
+      {error && (
+        <div className="mb-4 bg-red-50 border border-red-200 rounded-lg p-4">
+          <p className="text-sm text-red-600">{error}</p>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 bg-white p-6 rounded-2xl shadow-sm border border-slate-100">

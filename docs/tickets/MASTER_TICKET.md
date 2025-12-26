@@ -24,31 +24,31 @@ This is the master ticket for the RT E-Voting system project. The project is org
 ## 📊 Sprint Roadmap
 
 ### ✅ Sprint 0 — Architecture, Integrity & Ground Rules
-**Target:** Week 1 | **Status:** [ ] Not Started
+**Target:** Week 1 | **Status:** [x] Done
 
-- [ ] Docker Compose setup
-- [ ] SQLite WAL mode initialization
-- [ ] Database migration system
-- [ ] Seed candidates table
-- [ ] Constraint enforcement (FK, NOT NULL)
-- [ ] Graceful shutdown handlers
-- [ ] API response envelope
-- [ ] OpenAPI specification
-- [ ] Validation: Data persistence across restarts
+- [x] Docker Compose setup
+- [x] SQLite WAL mode initialization
+- [x] Database migration system
+- [x] Seed candidates table
+- [x] Constraint enforcement (FK, NOT NULL)
+- [x] Graceful shutdown handlers
+- [x] API response envelope
+- [x] OpenAPI specification
+- [x] Validation: Data persistence across restarts
 
 **Ticket:** [SPRINT_0-ARCHITECTURE.md](SPRINT_0-ARCHITECTURE.md)
 
 ---
 
 ### ✅ Sprint 1 — Voting Core (Single Vote, Perfectly)
-**Target:** Week 2 | **Status:** [ ] Not Started
-
-- [ ] `GET /api/candidates` endpoint
-- [ ] `POST /api/vote` endpoint
-- [ ] Vote mutex / request idempotency
-- [ ] Frontend voting lifecycle states
-- [ ] Atomic vote submission
-- [ ] Failure scenarios: double-click, timeouts, spoofing
+**Target:** Week 2 | **Status:** [x] Done
+~
+- [x] `GET /api/candidates` endpoint
+- [x] `POST /api/vote` endpoint
+- [x] Vote mutex / request idempotency
+- [x] Frontend voting lifecycle states
+- [x] Atomic vote submission
+- [x] Failure scenarios: double-click, timeouts, spoofing
 
 **Ticket:** [SPRINT_1-VOTING_CORE.md](SPRINT_1-VOTING_CORE.md)
 

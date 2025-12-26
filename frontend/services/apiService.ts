@@ -39,6 +39,17 @@ export interface ApiErrorResponse {
   };
 }
 
+export interface SessionUnlockResponse {
+  message: string;
+  isLocked: boolean;
+}
+
+export interface ElectionResetResponse {
+  message: string;
+  votesCleared: boolean;
+  isLocked: boolean;
+}
+
 class ApiService {
   /**
    * Get all candidates with current vote counts
@@ -105,6 +116,69 @@ class ApiService {
       return json.data;
     } catch (error) {
       console.error('Error casting vote:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Unlock session to allow next voter
+   * @param password - Admin password
+   * @throws {Error} If unlock fails or unauthorized
+   */
+  async unlockSession(password: string): Promise<SessionUnlockResponse> {
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/session/unlock`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ password }),
+      });
+
+      const json = await response.json();
+
+      if (!response.ok) {
+        const error = json.error || {};
+        throw new Error(
+          error.message || `HTTP ${response.status}: Failed to unlock session`
+        );
+      }
+
+      return json.data;
+    } catch (error) {
+      console.error('Error unlocking session:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Reset election - delete all votes and unlock session
+   * WARNING: This is destructive and cannot be undone
+   * @param password - Admin password
+   * @throws {Error} If reset fails or unauthorized
+   */
+  async resetElection(password: string): Promise<ElectionResetResponse> {
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/election/reset`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ password }),
+      });
+
+      const json = await response.json();
+
+      if (!response.ok) {
+        const error = json.error || {};
+        throw new Error(
+          error.message || `HTTP ${response.status}: Failed to reset election`
+        );
+      }
+
+      return json.data;
+    } catch (error) {
+      console.error('Error resetting election:', error);
       throw error;
     }
   }

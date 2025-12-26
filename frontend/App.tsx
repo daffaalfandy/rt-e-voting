@@ -47,18 +47,30 @@ const App: React.FC = () => {
     }
   }, []);
 
-  const handleUnlock = useCallback(() => {
-    ElectionService.unlockSession();
-    setMode(AppMode.VOTING);
-    setIsAdminOpen(false);
-    setError(null);
+  const handleUnlock = useCallback(async (password: string) => {
+    try {
+      setError(null);
+      await ElectionService.unlockSession(password);
+      setMode(AppMode.VOTING);
+      setIsAdminOpen(false);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Gagal unlock sesi';
+      setError(message);
+      console.error('Unlock failed:', err);
+    }
   }, []);
 
-  const handleReset = useCallback(() => {
-    ElectionService.resetElection();
-    setMode(AppMode.VOTING);
-    setIsAdminOpen(false);
-    setError(null);
+  const handleReset = useCallback(async (password: string) => {
+    try {
+      setError(null);
+      await ElectionService.resetElection(password);
+      setMode(AppMode.VOTING);
+      setIsAdminOpen(false);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Gagal reset pemilihan';
+      setError(message);
+      console.error('Reset failed:', err);
+    }
   }, []);
 
   // Admin Overlay Toggle
