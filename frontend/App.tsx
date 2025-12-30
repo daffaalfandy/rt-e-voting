@@ -156,6 +156,28 @@ const App: React.FC = () => {
               </div>
               <p className="text-xs text-slate-400 mt-2">Silakan lapor ke panitia untuk mereset bilik suara bagi warga berikutnya.</p>
             </div>
+            
+            {/* Quick Unlock Button for Admin */}
+            <div className="pt-8">
+              <Button 
+                variant="secondary" 
+                onClick={async () => {
+                  const password = prompt("Masukkan password admin untuk unlock sesi:");
+                  if (!password) return;
+                  try {
+                    setError(null);
+                    await handleUnlock(password);
+                  } catch (err) {
+                    const message = err instanceof Error ? err.message : 'Gagal unlock sesi';
+                    setError(message);
+                  }
+                }}
+                disabled={isSubmitting}
+                className="px-8 py-3"
+              >
+                🔓 Unlock Sesi Berikutnya
+              </Button>
+            </div>
           </div>
         ) : (
           <div className="w-full max-w-7xl mx-auto animate-in fade-in duration-500">

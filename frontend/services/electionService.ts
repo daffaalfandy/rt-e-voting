@@ -177,16 +177,17 @@ export class ElectionService {
 
   /**
    * Reset the election (clear all votes and unlock)
+   * Uses two-step reset process: generate token, then confirm
    * Calls backend API to delete all votes
-   * Falls back to localStorage if offline
    * WARNING: This is destructive
    */
   static async resetElection(password?: string): Promise<void> {
     try {
-      // Try to reset via API first
-      if (password) {
-        await apiService.resetElection(password);
-      }
+      // Step 1: Generate reset token
+      const tokenResponse = await apiService.generateResetToken(password);
+      
+      // Step 2: Confirm and execute reset with the token
+      await apiService.confirmReset(tokenResponse.token);
     } catch (error) {
       console.warn('Failed to reset election via API, using local fallback:', error);
     }

@@ -5,7 +5,8 @@
 
 import { Candidate } from '../types';
 
-const API_BASE_URL = (import.meta.env.VITE_API_URL as string) || 'http://localhost:3001';
+// Use relative path in production (proxied by nginx), or environment variable if provided
+const API_BASE_URL = (import.meta.env.VITE_API_URL as string) || (import.meta.env.PROD ? '/api' : 'http://localhost:3001');
 
 export interface VoteCastRequest {
   candidateId: string;
@@ -168,6 +169,69 @@ class ApiService {
       return json.data;
     } catch (error) {
       console.error('Error unlocking session:', error);
+      throw error;
+    }
+  }
+  /**
+   * Generate reset token (Step 1 of 2-step reset)
+   * Returns a temporary token that must be confirmed within 30 seconds
+   * @throws {Error} If token generation fails
+   */
+  async generateResetToken(password: string): Promise<{ token: string; expiresAt: string }> {
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/election/reset/token`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ password }),
+      });
+
+      const json = await response.json();
+
+      if (!response.ok) {
+        const error = json.error || {};
+        throw new Error(
+          error.message || `HTTP ${response.status}: Failed to generate reset token`
+        );
+      }
+
+      return json.data;
+    } catch (error) {
+      console.error('Error generating reset token:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Confirm and execute election reset (Step 2 of 2-step reset)
+   * Must provide valid token from generateResetToken within 30 seconds
+   * WARNING: This permanently deletes all vote data
+   * @param token - Reset token from Step 1
+   * @throws {Error} If confirmation fails or token is invalid/expired
+   */
+  async confirmReset(token: string): Promise<ElectionResetResponse> {
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/election/reset/confirm`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ token }),
+      });
+
+      const json = await response.json();
+
+      if (!response.ok) {
+        const error = json.error || {};
+        throw new Error(
+          error.message || `HTTP ${response.status}: Failed to confirm reset`
+        );
+      }
+
+      return json.data;
+    } catch (error) {
+      console.error('Error confirming reset:', error);
       throw error;
     }
   }

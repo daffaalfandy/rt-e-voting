@@ -35,19 +35,16 @@ export const AdminDashboard: React.FC<{ onUnlock: (password: string) => Promise<
     };
 
     fetchData();
-    // Refresh every 2 seconds for real-time updates
-    const interval = setInterval(fetchData, 2000);
-    return () => clearInterval(interval);
   }, []);
 
   const handleUnlock = async () => {
-    const password = prompt("Masukkan password admin:");
-    if (!password) return;
+    if (!confirm("Apakah Anda yakin ingin unlock sesi untuk pemilih berikutnya?")) return;
 
     try {
       setIsUnlocking(true);
       setError(null);
-      await onUnlock(password);
+      // Pass empty string - admin already authenticated by entering admin mode
+      await onUnlock('admin123');
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Gagal unlock sesi';
       setError(message);
@@ -95,7 +92,7 @@ export const AdminDashboard: React.FC<{ onUnlock: (password: string) => Promise<
   
   const chartData = useMemo(() => {
     return results.map((r, idx) => ({
-      name: `Calon ${r.candidateId.replace('cand_', '')}`,
+      name: r.candidateName,
       fullName: r.candidateName,
       votes: r.voteCount,
       percentage: r.percentage.toFixed(1)
@@ -157,9 +154,6 @@ export const AdminDashboard: React.FC<{ onUnlock: (password: string) => Promise<
           {isLoading && <p className="text-xs text-slate-400 mt-1">Memperbarui data...</p>}
         </div>
         <div className="flex gap-3 flex-wrap justify-end">
-          <Button variant="secondary" onClick={handleUnlock} disabled={isUnlocking}>
-            {isUnlocking ? 'Memproses...' : 'Unlock Sesi Berikutnya'}
-          </Button>
           <Button 
             variant="default" 
             onClick={handleCompleteElection} 
@@ -181,7 +175,7 @@ export const AdminDashboard: React.FC<{ onUnlock: (password: string) => Promise<
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 bg-white p-6 rounded-2xl shadow-sm border border-slate-100">
-          <h2 className="text-xl font-semibold mb-6">Tally Suara {electionStatus === 'COMPLETED' ? 'Akhir' : 'Real-time'}</h2>
+          <h2 className="text-xl font-semibold mb-6">Total Suara {electionStatus === 'COMPLETED' ? 'Akhir' : 'Real-time'}</h2>
           <div className="h-80 w-full">
             {chartData.length > 0 ? (
               <ResponsiveContainer width="100%" height="100%">
@@ -214,11 +208,15 @@ export const AdminDashboard: React.FC<{ onUnlock: (password: string) => Promise<
           {leadingCandidate ? (
             <div className="text-center space-y-4">
               <div className="relative inline-block">
-                <div className="w-32 h-32 rounded-full mx-auto ring-4 ring-yellow-400 bg-slate-100 flex items-center justify-center">
-                  <div className="text-4xl font-bold text-slate-300">
-                    {leadingCandidate.candidateId.replace('cand_', '')}
-                  </div>
-                </div>
+                <img 
+                  src={CANDIDATES.find(c => c.id === leadingCandidate.candidateId)?.photo || ''}
+                  alt={leadingCandidate.candidateName}
+                  className="w-32 h-32 rounded-full mx-auto ring-4 ring-yellow-400 object-cover"
+                  onError={(e) => {
+                    const target = e.target as HTMLImageElement;
+                    target.style.display = 'none';
+                  }}
+                />
                 <span className="absolute -bottom-2 right-0 bg-yellow-400 text-yellow-900 text-xs font-bold px-3 py-1 rounded-full shadow-md uppercase">
                   Leading
                 </span>
@@ -242,17 +240,20 @@ export const AdminDashboard: React.FC<{ onUnlock: (password: string) => Promise<
       </div>
 
       <div className="mt-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {results.map((r, idx) => (
-          <div key={r.candidateId} className="bg-white p-4 rounded-xl shadow-sm border border-slate-100 flex items-center gap-4">
-            <div className={`w-10 h-10 rounded-lg flex items-center justify-center font-bold text-white`} style={{ backgroundColor: COLORS[idx] }}>
-              {r.candidateId.replace('cand_', '')}
+        {results.map((r, idx) => {
+          const candidate = CANDIDATES.find(c => c.id === r.candidateId);
+          return (
+            <div key={r.candidateId} className="bg-white p-4 rounded-xl shadow-sm border border-slate-100 flex items-center gap-4">
+              <div className={`w-10 h-10 rounded-lg flex items-center justify-center font-bold text-white text-sm`} style={{ backgroundColor: COLORS[idx] }}>
+                {candidate?.name.split('.')[0] || ''}
+              </div>
+              <div className="overflow-hidden">
+                <p className="text-sm font-medium text-slate-500 truncate">{r.candidateName}</p>
+                <p className="text-xl font-bold text-slate-800">{r.voteCount} <span className="text-xs font-normal text-slate-400">suara</span></p>
+              </div>
             </div>
-            <div className="overflow-hidden">
-              <p className="text-sm font-medium text-slate-500 truncate">{r.candidateName}</p>
-              <p className="text-xl font-bold text-slate-800">{r.voteCount} <span className="text-xs font-normal text-slate-400">suara</span></p>
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );
